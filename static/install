@@ -1,0 +1,127 @@
+#!/usr/bin/env sh
+# SlenderEngine resilient one-command installer for Linux (x86_64/arm64) and macOS (Apple Silicon).
+# Automatically falls back across curl -> wget -> python3 -> fetch, verifies SHA-256 checksums,
+# and wraps execution in main() so truncated downloads never execute partially.
+set -eu
+
+FEED="${SLENDER_FEED:-https://slenderengine.com/releases/latest}"
+FEED="${FEED%/}"
+DATA_DIR="${SLENDER_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/slenderengine}"
+BIN_DIR="${SLENDER_BIN_DIR:-$HOME/.local/bin}"
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'slenderengine installer: %s\n' "$*" >&2; exit 1; }
+
+fetch_url() {
+  url="$1"
+  out="$2"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --speed-limit 1 --speed-time 60 --retry 2 --retry-delay 2 -o "$out" "$url"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q --https-only --secure-protocol=TLSv1_2 --timeout=60 --tries=2 -O "$out" "$url"
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 - "$url" "$out" <<'PY'
+import sys, urllib.request
+url, out = sys.argv[1], sys.argv[2]
+if not url.startswith("https://"):
+    raise SystemExit("refusing non-HTTPS URL")
+with urllib.request.urlopen(url, timeout=60) as resp, open(out, "wb") as fh:
+    while True:
+        chunk = resp.read(1024 * 1024)
+        if not chunk:
+            break
+        fh.write(chunk)
+PY
+  elif command -v fetch >/dev/null 2>&1; then
+    fetch -q -T 60 -o "$out" "$url"
+  else
+    die "No HTTPS downloader found (checked curl, wget, python3, fetch). Install curl or python3 and re-run."
+  fi
+}
+
+sha256_file() {
+  target="$1"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$target" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$target" | awk '{print $1}'
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 - "$target" <<'PY'
+import hashlib, sys
+h = hashlib.sha256()
+with open(sys.argv[1], "rb") as fh:
+    for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+        h.update(chunk)
+print(h.hexdigest())
+PY
+  else
+    die "No SHA-256 tool found (checked sha256sum, shasum, python3). Cannot verify download integrity."
+  fi
+}
+
+main() {
+  case "$FEED" in
+    https://*) ;;
+    *) die "SLENDER_FEED must use https:// (got: $FEED)" ;;
+  esac
+
+  os="$(uname -s)"
+  arch="$(uname -m)"
+  case "$os-$arch" in
+    Linux-x86_64|Linux-amd64) platform="linux-x86_64" ;;
+    Linux-aarch64|Linux-arm64) platform="linux-aarch64" ;;
+    Darwin-arm64|Darwin-aarch64) platform="macos-arm64" ;;
+    Darwin-x86_64) die "Intel Macs are unsupported; Apple Silicon (M1 or newer) is required." ;;
+    *) die "Unsupported platform ($os $arch). Supported: Linux x86_64/arm64, macOS arm64, Windows x64 (install.ps1)." ;;
+  esac
+
+  command -v tar >/dev/null 2>&1 || die "tar is required to unpack the release archive."
+
+  say "SlenderEngine installer"
+  say "  Platform: $platform ($os $arch)"
+  say "  Feed:     $FEED"
+
+  work="$(mktemp -d "${TMPDIR:-/tmp}/slenderengine-install.XXXXXX")"
+  trap 'rm -rf "$work"' EXIT INT TERM
+
+  fetch_url "$FEED/install-manifest.txt" "$work/install-manifest.txt"
+
+  manifest_line="$(awk -v p="$platform" '$1 == p { print $0; exit }' "$work/install-manifest.txt" || true)"
+  [ -n "$manifest_line" ] || die "No package entry for '$platform' in install-manifest.txt."
+
+  archive="$(printf '%s\n' "$manifest_line" | awk '{print $2}')"
+  expected_sha="$(printf '%s\n' "$manifest_line" | awk '{print $3}')"
+  [ -n "$archive" ] && [ -n "$expected_sha" ] || die "Malformed manifest line for '$platform'."
+
+  case "$archive" in
+    */*|*..*) die "Refusing unsafe archive filename in manifest: $archive" ;;
+  esac
+
+  say "  Downloading $archive ..."
+  fetch_url "$FEED/$archive" "$work/$archive"
+
+  actual_sha="$(sha256_file "$work/$archive")"
+  if [ "$actual_sha" != "$expected_sha" ]; then
+    die "SHA-256 mismatch for $archive (expected $expected_sha, got $actual_sha). Aborting."
+  fi
+  say "  SHA-256 verified: $actual_sha"
+
+  mkdir -p "$DATA_DIR/current" "$BIN_DIR"
+  tar -xzf "$work/$archive" -C "$DATA_DIR/current"
+
+  entry=""
+  for cand in "$DATA_DIR/current/bin/slender" "$DATA_DIR/current/slender"; do
+    if [ -x "$cand" ]; then
+      entry="$cand"
+      break
+    fi
+  done
+  [ -n "$entry" ] || die "Archive unpacked to $DATA_DIR/current but no executable entrypoint was found."
+
+  ln -sf "$entry" "$BIN_DIR/slender"
+  say "Installed SlenderEngine to $DATA_DIR/current"
+  say "Launcher linked at $BIN_DIR/slender"
+  say "Next step: run 'slender launch --plan' (ensure $BIN_DIR is in your PATH)."
+}
+
+main "$@"

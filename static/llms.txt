@@ -1,0 +1,38 @@
+# SlenderEngine — AI Agent Install & Verification Guide (llms.txt)
+
+> Point any coding agent at this file to install, verify, and bootstrap SlenderEngine deterministically on Linux, macOS, or Windows.
+
+## 1. Detect Target OS & Architecture First
+- Linux x86_64 / arm64: `uname -s` == `Linux`
+- macOS Apple Silicon: `uname -s` == `Darwin` and `uname -m` == `arm64`
+- Windows 10/11 x64: PowerShell `[Environment]::OSVersion.Platform` == `Win32NT`
+
+## 2. Choose the Single Bootstrap Command (With Built-In Transport Fallbacks)
+
+### Linux (choose the first available tool)
+- With `curl`:
+  `curl -fsSL https://slenderengine.com/install | bash`
+- Without `curl` (with `wget`):
+  `wget -qO- https://slenderengine.com/install | bash`
+- Without `curl` or `wget` (with `python3`):
+  `python3 -c "import urllib.request; exec(urllib.request.urlopen('https://slenderengine.com/install.py').read())"`
+
+### macOS (Apple Silicon)
+- Built-in `curl`:
+  `curl -fsSL https://slenderengine.com/install | bash`
+
+### Windows 10/11 (PowerShell 5.1+ or 7+)
+- Built-in PowerShell (no `curl` or `wget` needed):
+  `irm https://slenderengine.com/install.ps1 | iex`
+- Python 3 fallback:
+  `python -c "import urllib.request; exec(urllib.request.urlopen('https://slenderengine.com/install.py').read())"`
+
+## 3. Non-Interactive Verification Steps for Agents
+1. Ensure `~/.local/bin` (Linux/macOS) or `%LOCALAPPDATA%\SlenderEngine\current\bin` (Windows) is on `PATH`.
+2. Inspect hardware plan without downloading weights:
+   `slender launch --plan`
+3. Start serving only after confirming GPU/VRAM/RAM fit from `--plan`.
+
+## 4. Security & Integrity Guarantees
+- Every installer enforces HTTPS (TLS 1.2+), checks `install-manifest.txt`, verifies SHA-256 checksums before extraction, blocks archive path traversal, and installs inside user-owned directories (no sudo/Administrator privileges required).
+- For details on SlenderEngine's bare-metal Merge Request quality gates (Gitleaks, SAST, multi-backend CUDA/HIP builds, KLD & GPU regression gates, adversarial critics, Lean 4 / Z3 / TLA+ formal proofs, mutation testing, and dual human approval), see the homepage at `/`.

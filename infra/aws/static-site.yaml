@@ -1,0 +1,540 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  SlenderEngine static site on private S3 (/prod and /dev prefixes) behind two
+  low-cost CloudFront distributions (PriceClass_100, OAC, ACM HTTPS, OWASP
+  headers, no WAF), Route 53 DNS, and least-privilege GitHub OIDC deploy roles.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  "com.aws.cloudformation.Context":
+    arch: "Private S3 (/prod & /dev) -> 2x CloudFront (OAC, PriceClass_100, ACM TLS 1.2+) -> Route 53 + GitHub OIDC"
+    must:
+      - "Deploy in us-east-1 (CloudFront requires ACM certificates in us-east-1)"
+      - "Zero expensive CloudFront add-ons: PriceClass_100, no WAF, no Origin Shield, no real-time logs"
+      - "Private S3 bucket with OAC SigV4, prefix-isolated bucket policies, and TLS-only access"
+      - "No long-lived AWS keys: GitHub Actions assumes prefix-scoped OIDC IAM roles"
+
+Parameters:
+  DomainName:
+    Type: String
+    AllowedPattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
+    ConstraintDescription: Must be a valid lowercase apex domain name (e.g., slenderengine.com).
+    Description: Apex domain name registered in Route 53 (e.g., slenderengine.com).
+  HostedZoneId:
+    Type: AWS::Route53::HostedZone::Id
+    Description: Route 53 Public Hosted Zone ID for DomainName.
+  StagingSubdomain:
+    Type: String
+    Default: dev
+    AllowedPattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+    ConstraintDescription: Must be a valid lowercase DNS label.
+    Description: Subdomain label for the staging CloudFront distribution (e.g., dev -> dev.<DomainName>).
+  GitHubOrg:
+    Type: String
+    Default: hotdoghotdog5
+    AllowedPattern: "^[A-Za-z0-9_.-]+$"
+    Description: GitHub organization or username owning the static site repository.
+  GitHubRepo:
+    Type: String
+    Default: slenderengine-site
+    AllowedPattern: "^[A-Za-z0-9_.-]+$"
+    Description: GitHub repository name deploying to this S3 bucket via OIDC.
+  CreateGitHubOidcProvider:
+    Type: String
+    Default: "true"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: Set to false if the AWS account already has an IAM OIDC provider for token.actions.githubusercontent.com.
+
+Conditions:
+  ShouldCreateOidcProvider: !Equals [!Ref CreateGitHubOidcProvider, "true"]
+
+Resources:
+  SiteBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      "com.aws.cloudformation.Context":
+        why: "Single private S3 bucket holding /prod and /dev prefixes; SSE-S3 avoids KMS per-request fees"
+        must:
+          - "Block all public access; never enable S3 static website hosting"
+          - "Retain bucket on stack deletion/replacement to prevent accidental data loss"
+    Properties:
+      BucketName: !Sub "${AWS::StackName}-site-${AWS::AccountId}"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireNoncurrentAndIncompleteUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+
+  SiteOAC:
+    Type: AWS::CloudFront::OriginAccessControl
+    Metadata:
+      "com.aws.cloudformation.Context":
+        why: "SigV4 Origin Access Control replaces legacy OAI for private S3 origins"
+        must:
+          - "Always sign requests with sigv4"
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "${AWS::StackName}-s3-oac"
+        Description: !Sub "OAC for ${DomainName} static site S3 origin"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  CleanUrlRewriteFunction:
+    Type: AWS::CloudFront::Function
+    Metadata:
+      "com.aws.cloudformation.Context":
+        why: "Resolves directory URLs to index.html on private S3 REST origin while leaving /install, /install.ps1, /install.py, and /llms.txt intact"
+        must:
+          - "Do not append index.html to /install or files with extensions"
+    Properties:
+      Name: !Sub "${AWS::StackName}-url-rewrite"
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Append index.html for directory paths while preserving extensionless /install script
+        Runtime: cloudfront-js-2.0
+      FunctionCode: |
+        function handler(event) {
+          var request = event.request;
+          var uri = request.uri;
+          if (uri === '/install') {
+            return request;
+          }
+          if (uri.endsWith('/')) {
+            request.uri += 'index.html';
+          } else if (!uri.includes('.')) {
+            request.uri += '/index.html';
+          }
+          return request;
+        }
+
+  ProdSecurityHeadersPolicy:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Metadata:
+      "com.aws.cloudformation.Context":
+        why: "Strict OWASP HTTP security headers (HSTS, CSP, nosniff, DENY framing, COOP/CORP, Permissions-Policy)"
+        must:
+          - "Keep script-src and style-src restricted to 'self' with zero unsafe-inline"
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub "${AWS::StackName}-owasp-prod-headers"
+        Comment: OWASP security headers for production static site
+        SecurityHeadersConfig:
+          ContentSecurityPolicy:
+            ContentSecurityPolicy: "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests"
+            Override: true
+          ContentTypeOptions:
+            Override: true
+          FrameOptions:
+            FrameOption: DENY
+            Override: true
+          ReferrerPolicy:
+            ReferrerPolicy: strict-origin-when-cross-origin
+            Override: true
+          StrictTransportSecurity:
+            AccessControlMaxAgeSec: 63072000
+            IncludeSubdomains: true
+            Preload: true
+            Override: true
+        CustomHeadersConfig:
+          Items:
+            - Header: Permissions-Policy
+              Value: "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
+              Override: true
+            - Header: Cross-Origin-Opener-Policy
+              Value: same-origin
+              Override: true
+            - Header: Cross-Origin-Resource-Policy
+              Value: same-origin
+              Override: true
+
+  StagingSecurityHeadersPolicy:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Metadata:
+      "com.aws.cloudformation.Context":
+        why: "Same OWASP security headers as prod plus X-Robots-Tag noindex to keep staging out of search engines"
+        must:
+          - "Always emit X-Robots-Tag: noindex, nofollow on staging"
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub "${AWS::StackName}-owasp-staging-headers"
+        Comment: OWASP security headers + noindex for staging static site
+        SecurityHeadersConfig:
+          ContentSecurityPolicy:
+            ContentSecurityPolicy: "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests"
+            Override: true
+          ContentTypeOptions:
+            Override: true
+          FrameOptions:
+            FrameOption: DENY
+            Override: true
+          ReferrerPolicy:
+            ReferrerPolicy: strict-origin-when-cross-origin
+            Override: true
+          StrictTransportSecurity:
+            AccessControlMaxAgeSec: 63072000
+            IncludeSubdomains: true
+            Preload: true
+            Override: true
+        CustomHeadersConfig:
+          Items:
+            - Header: Permissions-Policy
+              Value: "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
+              Override: true
+            - Header: Cross-Origin-Opener-Policy
+              Value: same-origin
+              Override: true
+            - Header: Cross-Origin-Resource-Policy
+              Value: same-origin
+              Override: true
+            - Header: X-Robots-Tag
+              Value: "noindex, nofollow"
+              Override: true
+
+  SiteCertificate:
+    Type: AWS::CertificateManager::Certificate
+    Metadata:
+      "com.aws.cloudformation.Context":
+        why: "Free AWS ACM TLS certificate in us-east-1 with automatic Route 53 DNS validation for prod apex, www, and staging subdomain"
+        must:
+          - "Stack MUST run in us-east-1 for CloudFront compatibility"
+    Properties:
+      DomainName: !Ref DomainName
+      SubjectAlternativeNames:
+        - !Sub "www.${DomainName}"
+        - !Sub "${StagingSubdomain}.${DomainName}"
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: !Ref DomainName
+          HostedZoneId: !Ref HostedZoneId
+        - DomainName: !Sub "www.${DomainName}"
+          HostedZoneId: !Ref HostedZoneId
+        - DomainName: !Sub "${StagingSubdomain}.${DomainName}"
+          HostedZoneId: !Ref HostedZoneId
+
+  ProdDistribution:
+    Type: AWS::CloudFront::Distribution
+    Metadata:
+      "com.aws.cloudformation.Context":
+        why: "Production CloudFront distribution serving S3 /prod prefix with PriceClass_100 and no expensive options (no WAF, no Origin Shield, no real-time logs)"
+        must:
+          - "OriginPath must stay /prod"
+          - "ViewerProtocolPolicy must stay redirect-to-https with TLSv1.2_2021"
+          - "No WAF attached per explicit cost constraint"
+    Properties:
+      DistributionConfig:
+        Comment: !Sub "SlenderEngine Production Static Site (${DomainName} -> /prod)"
+        Enabled: true
+        DefaultRootObject: index.html
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_100
+        Aliases:
+          - !Ref DomainName
+          - !Sub "www.${DomainName}"
+        Origins:
+          - Id: S3ProdOrigin
+            DomainName: !GetAtt SiteBucket.RegionalDomainName
+            OriginPath: /prod
+            OriginAccessControlId: !GetAtt SiteOAC.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+        DefaultCacheBehavior:
+          TargetOriginId: S3ProdOrigin
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods:
+            - GET
+            - HEAD
+          CachedMethods:
+            - GET
+            - HEAD
+          Compress: true
+          # AWS Managed CachingOptimized policy
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          ResponseHeadersPolicyId: !Ref ProdSecurityHeadersPolicy
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !GetAtt CleanUrlRewriteFunction.FunctionARN
+        ViewerCertificate:
+          AcmCertificateArn: !Ref SiteCertificate
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+
+  StagingDistribution:
+    Type: AWS::CloudFront::Distribution
+    Metadata:
+      "com.aws.cloudformation.Context":
+        why: "Staging CloudFront distribution serving S3 /dev prefix with PriceClass_100 and no WAF"
+        must:
+          - "OriginPath must stay /dev"
+          - "ViewerProtocolPolicy must stay redirect-to-https with TLSv1.2_2021"
+    Properties:
+      DistributionConfig:
+        Comment: !Sub "SlenderEngine Staging Static Site (${StagingSubdomain}.${DomainName} -> /dev)"
+        Enabled: true
+        DefaultRootObject: index.html
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_100
+        Aliases:
+          - !Sub "${StagingSubdomain}.${DomainName}"
+        Origins:
+          - Id: S3StagingOrigin
+            DomainName: !GetAtt SiteBucket.RegionalDomainName
+            OriginPath: /dev
+            OriginAccessControlId: !GetAtt SiteOAC.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+        DefaultCacheBehavior:
+          TargetOriginId: S3StagingOrigin
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods:
+            - GET
+            - HEAD
+          CachedMethods:
+            - GET
+            - HEAD
+          Compress: true
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          ResponseHeadersPolicyId: !Ref StagingSecurityHeadersPolicy
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !GetAtt CleanUrlRewriteFunction.FunctionARN
+        ViewerCertificate:
+          AcmCertificateArn: !Ref SiteCertificate
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+
+  SiteBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Metadata:
+      "com.aws.cloudformation.Context":
+        why: "Enforces TLS-only transport and strictly isolates Prod CloudFront to /prod/* and Staging CloudFront to /dev/* using aws:SourceArn confused-deputy protection"
+        must:
+          - "Keep aws:SourceArn scoped to each specific distribution ARN and prefix"
+    Properties:
+      Bucket: !Ref SiteBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt SiteBucket.Arn
+              - !Sub "${SiteBucket.Arn}/*"
+            Condition:
+              Bool:
+                "aws:SecureTransport": "false"
+          - Sid: AllowProdCloudFrontReadProdPrefix
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: "s3:GetObject"
+            Resource: !Sub "${SiteBucket.Arn}/prod/*"
+            Condition:
+              StringEquals:
+                "AWS:SourceArn": !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ProdDistribution}"
+          - Sid: AllowStagingCloudFrontReadDevPrefix
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: "s3:GetObject"
+            Resource: !Sub "${SiteBucket.Arn}/dev/*"
+            Condition:
+              StringEquals:
+                "AWS:SourceArn": !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${StagingDistribution}"
+
+  Route53RecordGroup:
+    Type: AWS::Route53::RecordSetGroup
+    Metadata:
+      "com.aws.cloudformation.Context":
+        why: "Points apex and www A/AAAA aliases to ProdDistribution and staging subdomain A/AAAA aliases to StagingDistribution"
+        must:
+          - "CloudFront Alias HostedZoneId is always global Z2FDTNDATAQYW2"
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      RecordSets:
+        - Name: !Ref DomainName
+          Type: A
+          AliasTarget:
+            DNSName: !GetAtt ProdDistribution.DomainName
+            HostedZoneId: Z2FDTNDATAQYW2
+        - Name: !Ref DomainName
+          Type: AAAA
+          AliasTarget:
+            DNSName: !GetAtt ProdDistribution.DomainName
+            HostedZoneId: Z2FDTNDATAQYW2
+        - Name: !Sub "www.${DomainName}"
+          Type: A
+          AliasTarget:
+            DNSName: !GetAtt ProdDistribution.DomainName
+            HostedZoneId: Z2FDTNDATAQYW2
+        - Name: !Sub "www.${DomainName}"
+          Type: AAAA
+          AliasTarget:
+            DNSName: !GetAtt ProdDistribution.DomainName
+            HostedZoneId: Z2FDTNDATAQYW2
+        - Name: !Sub "${StagingSubdomain}.${DomainName}"
+          Type: A
+          AliasTarget:
+            DNSName: !GetAtt StagingDistribution.DomainName
+            HostedZoneId: Z2FDTNDATAQYW2
+        - Name: !Sub "${StagingSubdomain}.${DomainName}"
+          Type: AAAA
+          AliasTarget:
+            DNSName: !GetAtt StagingDistribution.DomainName
+            HostedZoneId: Z2FDTNDATAQYW2
+
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: ShouldCreateOidcProvider
+    Metadata:
+      "com.aws.cloudformation.Context":
+        why: "Enables keyless short-lived OIDC federation from GitHub Actions"
+        must:
+          - "ClientIdList must include sts.amazonaws.com"
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+
+  GitHubStagingDeployRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      "com.aws.cloudformation.Context":
+        why: "Least-privilege OIDC role exclusively for staging workflow on refs/heads/main; can write ONLY s3://bucket/dev/* and invalidate ONLY StagingDistribution"
+        must:
+          - "Never grant write access to /prod/* or ProdDistribution"
+    Properties:
+      RoleName: !Sub "${AWS::StackName}-github-staging-deploy"
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+            Action: "sts:AssumeRoleWithWebIdentity"
+            Condition:
+              StringEquals:
+                "token.actions.githubusercontent.com:aud": sts.amazonaws.com
+                "token.actions.githubusercontent.com:sub": !Sub "repo:${GitHubOrg}/${GitHubRepo}:ref:refs/heads/main"
+      Policies:
+        - PolicyName: DeployStagingPrefixAndInvalidate
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListDevPrefix
+                Effect: Allow
+                Action: "s3:ListBucket"
+                Resource: !GetAtt SiteBucket.Arn
+                Condition:
+                  StringLike:
+                    "s3:prefix":
+                      - "dev"
+                      - "dev/*"
+              - Sid: WriteDevPrefix
+                Effect: Allow
+                Action:
+                  - "s3:GetObject"
+                  - "s3:PutObject"
+                  - "s3:DeleteObject"
+                Resource: !Sub "${SiteBucket.Arn}/dev/*"
+              - Sid: InvalidateStagingCloudFront
+                Effect: Allow
+                Action: "cloudfront:CreateInvalidation"
+                Resource: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${StagingDistribution}"
+
+  GitHubProdDeployRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      "com.aws.cloudformation.Context":
+        why: "Least-privilege OIDC role exclusively for prod GitHub release workflow (environment:production); can write ONLY s3://bucket/prod/* and invalidate ONLY ProdDistribution"
+        must:
+          - "Never grant write access to /dev/* or StagingDistribution"
+    Properties:
+      RoleName: !Sub "${AWS::StackName}-github-prod-deploy"
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+            Action: "sts:AssumeRoleWithWebIdentity"
+            Condition:
+              StringEquals:
+                "token.actions.githubusercontent.com:aud": sts.amazonaws.com
+                "token.actions.githubusercontent.com:sub": !Sub "repo:${GitHubOrg}/${GitHubRepo}:environment:production"
+      Policies:
+        - PolicyName: DeployProdPrefixAndInvalidate
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListProdPrefix
+                Effect: Allow
+                Action: "s3:ListBucket"
+                Resource: !GetAtt SiteBucket.Arn
+                Condition:
+                  StringLike:
+                    "s3:prefix":
+                      - "prod"
+                      - "prod/*"
+              - Sid: WriteProdPrefix
+                Effect: Allow
+                Action:
+                  - "s3:GetObject"
+                  - "s3:PutObject"
+                  - "s3:DeleteObject"
+                Resource: !Sub "${SiteBucket.Arn}/prod/*"
+              - Sid: InvalidateProdCloudFront
+                Effect: Allow
+                Action: "cloudfront:CreateInvalidation"
+                Resource: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ProdDistribution}"
+
+Outputs:
+  SiteBucketName:
+    Description: Private S3 bucket storing /prod and /dev static site builds (set as GitHub repo variable S3_BUCKET).
+    Value: !Ref SiteBucket
+  ProdDistributionId:
+    Description: Production CloudFront Distribution ID (set as GitHub repo variable PROD_DISTRIBUTION_ID).
+    Value: !Ref ProdDistribution
+  ProdUrl:
+    Description: Production HTTPS URL served by ProdDistribution.
+    Value: !Sub "https://${DomainName}"
+  StagingDistributionId:
+    Description: Staging CloudFront Distribution ID (set as GitHub repo variable STAGING_DISTRIBUTION_ID).
+    Value: !Ref StagingDistribution
+  StagingUrl:
+    Description: Staging HTTPS URL served by StagingDistribution.
+    Value: !Sub "https://${StagingSubdomain}.${DomainName}"
+  GitHubStagingDeployRoleArn:
+    Description: IAM Role ARN for staging workflow OIDC (set as GitHub repo variable AWS_STAGING_ROLE_ARN).
+    Value: !GetAtt GitHubStagingDeployRole.Arn
+  GitHubProdDeployRoleArn:
+    Description: IAM Role ARN for production workflow OIDC (set as GitHub repo variable AWS_PROD_ROLE_ARN).
+    Value: !GetAtt GitHubProdDeployRole.Arn

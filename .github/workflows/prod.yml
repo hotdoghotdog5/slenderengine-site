@@ -1,0 +1,132 @@
+name: Production Release Validate & Deploy (/prod)
+
+on:
+  release:
+    types:
+      - published
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+env:
+  HUGO_VERSION: "0.173.0"
+  GITLEAKS_VERSION: "8.30.1"
+
+jobs:
+  security_and_validate:
+    name: Gitleaks, SAST, IaC Lint & Hugo Build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Hugo Extended (pinned)
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_extended_${HUGO_VERSION}_linux-amd64.tar.gz" -o /tmp/hugo.tar.gz
+          tar -xzf /tmp/hugo.tar.gz -C /tmp hugo
+          sudo install -m 0755 /tmp/hugo /usr/local/bin/hugo
+          hugo version
+
+      - name: Install Gitleaks (pinned) & scan full git history
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          sudo install -m 0755 /tmp/gitleaks /usr/local/bin/gitleaks
+          gitleaks git --no-banner --no-color --redact .
+          gitleaks dir --no-banner --no-color --redact .
+
+      - name: Run SAST (Semgrep, Ruff, Bandit, ShellCheck, cfn-lint)
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet ruff bandit semgrep cfn-lint
+          shellcheck -S error static/install
+          ruff check static/install.py scripts/validate_site.py
+          bandit -q -ll static/install.py scripts/validate_site.py
+          cfn-lint infra/aws/static-site.yaml
+          semgrep scan --config p/javascript --config p/python --config p/security-audit --error --quiet --metrics=off static/js scripts static/install.py
+
+      - name: Build production static site & validate CSP/installers/llms.txt
+        run: |
+          set -euo pipefail
+          PROD_URL="${PROD_BASE_URL:-https://slenderengine.com/}"
+          hugo --gc --minify --baseURL "${PROD_URL}"
+          python3 scripts/validate_site.py --public-dir public
+        env:
+          PROD_BASE_URL: ${{ vars.PROD_BASE_URL }}
+
+  deploy_prod:
+    name: Deploy Production Release to S3 (/prod) & Invalidate CloudFront
+    needs: security_and_validate
+    runs-on: ubuntu-24.04
+    environment: production
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout release commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install Hugo Extended (pinned)
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_extended_${HUGO_VERSION}_linux-amd64.tar.gz" -o /tmp/hugo.tar.gz
+          tar -xzf /tmp/hugo.tar.gz -C /tmp hugo
+          sudo install -m 0755 /tmp/hugo /usr/local/bin/hugo
+
+      - name: Build production static site
+        run: |
+          set -euo pipefail
+          test -n "${PROD_BASE_URL}" || { echo "Missing repo variable PROD_BASE_URL"; exit 1; }
+          hugo --gc --minify --baseURL "${PROD_BASE_URL}"
+          python3 scripts/validate_site.py --public-dir public
+        env:
+          PROD_BASE_URL: ${{ vars.PROD_BASE_URL }}
+
+      - name: Assume AWS Production OIDC Role (least privilege -> /prod/*)
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: ${{ vars.AWS_PROD_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Sync built release to s3://<bucket>/prod/
+        env:
+          S3_BUCKET: ${{ vars.S3_BUCKET }}
+        run: |
+          set -euo pipefail
+          test -n "${S3_BUCKET}" || { echo "Missing repo variable S3_BUCKET"; exit 1; }
+          aws s3 sync public/ "s3://${S3_BUCKET}/prod/" \
+            --delete \
+            --exclude "install" --exclude "install.ps1" --exclude "install.py" --exclude "llms.txt" --exclude "install.md" \
+            --cache-control "public, max-age=3600"
+          for f in install install.ps1 install.py llms.txt install.md; do
+            aws s3 cp "public/${f}" "s3://${S3_BUCKET}/prod/${f}" \
+              --content-type "text/plain; charset=utf-8" \
+              --cache-control "public, max-age=300"
+          done
+
+      - name: Invalidate Production CloudFront Distribution
+        env:
+          PROD_DISTRIBUTION_ID: ${{ vars.PROD_DISTRIBUTION_ID }}
+        run: |
+          set -euo pipefail
+          test -n "${PROD_DISTRIBUTION_ID}" || { echo "Missing repo variable PROD_DISTRIBUTION_ID"; exit 1; }
+          aws cloudfront create-invalidation --distribution-id "${PROD_DISTRIBUTION_ID}" --paths "/*"

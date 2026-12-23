@@ -1,0 +1,207 @@
+{{ define "main" }}
+{{- $origin := strings.TrimRight "/" .Site.BaseURL -}}
+<section id="install" class="hero" aria-labelledby="hero-heading">
+  <p class="eyebrow">Local AI Inference Engine &middot; Verified Engineering</p>
+  <h1 id="hero-heading">Install &amp; Bootstrap SlenderEngine</h1>
+  <p class="lead">One clean command to detect your hardware, verify SHA-256 checksums, and bootstrap SlenderEngine with zero admin rights required.</p>
+
+  <div class="install-card" id="install-card" data-origin="{{ $origin }}">
+    <div class="install-status-row">
+      <span id="os-detected-badge" class="badge">Detected: <strong id="os-detected-label">Linux (default)</strong></span>
+      <span id="os-spoof-warning" class="badge badge-warn" hidden>Browser OS signals disagreed (possible UA spoofing) &mdash; confirm your OS below</span>
+    </div>
+
+    <div class="cmd-box" role="region" aria-label="Install command">
+      <pre><code id="install-command">curl -fsSL {{ $origin }}/install | bash</code></pre>
+      <button type="button" id="copy-cmd-btn" class="copy-btn" aria-label="Copy install command">Copy</button>
+    </div>
+    <p id="cmd-note" class="cmd-note">Works on Linux &amp; macOS. Built-in fallback options below if <code>curl</code> is not installed.</p>
+
+    <div class="os-switcher" role="group" aria-label="Choose your operating system">
+      <span class="switcher-label">Wrong OS or prefer another platform? Switch instantly:</span>
+      <div class="os-buttons">
+        <button type="button" class="os-btn" data-os="windows" aria-pressed="false">Windows (PowerShell)</button>
+        <button type="button" class="os-btn is-active" data-os="linux" aria-pressed="true">Linux</button>
+        <button type="button" class="os-btn" data-os="macos" aria-pressed="false">macOS (Apple Silicon)</button>
+      </div>
+    </div>
+
+    <div class="method-switcher" id="method-switcher" role="group" aria-label="Transport fallback options">
+      <span class="switcher-label">Missing <code>curl</code> or <code>wget</code>? Pick a zero-dependency transport:</span>
+      <div class="method-buttons" id="method-buttons">
+        <button type="button" class="method-btn is-active" data-method="curl" aria-pressed="true">curl (default)</button>
+        <button type="button" class="method-btn" data-method="wget" aria-pressed="false">wget (no curl)</button>
+        <button type="button" class="method-btn" data-method="python" aria-pressed="false">python3 (no curl/wget)</button>
+      </div>
+    </div>
+
+    <div class="agent-bar">
+      <span><strong>Pointing an AI coding agent here?</strong> Give your agent this URL or <a href="/llms.txt"><code>{{ $origin }}/llms.txt</code></a> &mdash; it contains complete, deterministic bootstrap &amp; verification instructions for every OS and fallback tool.</span>
+    </div>
+
+    <noscript>
+      <div class="noscript-commands">
+        <h3>All Platform Commands (JavaScript Disabled / Plain HTML View)</h3>
+        <ul>
+          <li><strong>Windows 10/11 (PowerShell &mdash; built-in, no curl/wget needed):</strong> <code>irm {{ $origin }}/install.ps1 | iex</code></li>
+          <li><strong>Linux (curl):</strong> <code>curl -fsSL {{ $origin }}/install | bash</code></li>
+          <li><strong>Linux (wget, no curl):</strong> <code>wget -qO- {{ $origin }}/install | bash</code></li>
+          <li><strong>Linux / Cross-platform (python3 stdlib, no curl/wget):</strong> <code>python3 -c "import urllib.request; exec(urllib.request.urlopen('{{ $origin }}/install.py').read())"</code></li>
+          <li><strong>macOS (Apple Silicon, built-in curl):</strong> <code>curl -fsSL {{ $origin }}/install | bash</code></li>
+        </ul>
+      </div>
+    </noscript>
+
+    <details class="all-commands-details">
+      <summary>Show all OS &amp; fallback commands (and AI agent bootstrap reference)</summary>
+      <div class="all-commands-body">
+        <ul>
+          <li><strong>Windows 10/11 (PowerShell &mdash; built-in .NET transport, no curl/wget):</strong> <code>irm {{ $origin }}/install.ps1 | iex</code></li>
+          <li><strong>Windows (PowerShell fallback via Python 3):</strong> <code>python -c "import urllib.request; exec(urllib.request.urlopen('{{ $origin }}/install.py').read())"</code></li>
+          <li><strong>Linux (default curl):</strong> <code>curl -fsSL {{ $origin }}/install | bash</code></li>
+          <li><strong>Linux (wget fallback, no curl):</strong> <code>wget -qO- {{ $origin }}/install | bash</code></li>
+          <li><strong>Linux / macOS (python3 stdlib fallback, no curl or wget):</strong> <code>python3 -c "import urllib.request; exec(urllib.request.urlopen('{{ $origin }}/install.py').read())"</code></li>
+          <li><strong>macOS (Apple Silicon, built-in curl):</strong> <code>curl -fsSL {{ $origin }}/install | bash</code></li>
+        </ul>
+        <p>The hosted <code>/install</code> script automatically falls back across <code>curl</code>, <code>wget</code>, <code>python3</code>, and BSD <code>fetch</code>, verifies SHA-256 digests, and prints exact next steps. For machine-readable instructions, fetch <a href="/llms.txt"><code>/llms.txt</code></a> or <a href="/install.md"><code>/install.md</code></a>.</p>
+      </div>
+    </details>
+  </div>
+</section>
+
+<section id="quality-gates" class="content-section" aria-labelledby="gates-heading">
+  <h2 id="gates-heading">Why SlenderEngine Isn&rsquo;t Vibe Coded: Merge Requests, Quality Gates &amp; Multi-Hardware Testing</h2>
+  <p class="section-intro">Most AI-assisted software today is &ldquo;vibe coded&rdquo;&mdash;prompt a model, eyeball code that looks right, run one happy-path check on one machine, and push straight to <code>main</code>. SlenderEngine is being built <strong>clean-slate from scratch</strong> with the exact opposite engineering model: every single feature or optimization is isolated, security-scanned, verified across backends, benchmarked on real hardware for both speed and mathematical output accuracy, attacked by independent adversarial AI critics, checked with mathematical proofs and anti-cheat mutation testing, and signed off by <strong>two separate human maintainers</strong> before entering <code>main</code>.</p>
+
+  <article class="card">
+    <h3>TL;DR</h3>
+    <ol>
+      <li><strong>Direct pushes to <code>main</code> are locked (<code>push = No one</code>).</strong> Every change enters via a <strong>Merge Request (MR)</strong> containing <strong>strictly one feature or optimization</strong>&mdash;never bundled mega-patches.</li>
+      <li>Before a human can merge anything, the MR must pass <strong>7 automated gate stages (Gates 0&ndash;6)</strong> on bare-metal hardware: secret scanning, multi-language SAST, CPU/CUDA/HIP compilation, test &amp; formal-proof coverage, live multi-GPU speed &amp; <abbr class="tip" tabindex="0" data-tip="Kullback-Leibler Divergence: measures how much the model's next-token probability distribution shifted compared to the unmodified baseline. Near-zero KLD means effectively identical answers." title="Kullback-Leibler Divergence: measures how much the model's next-token probability distribution shifted compared to the unmodified baseline. Near-zero KLD means effectively identical answers.">KLD</abbr> accuracy gates, dual-model adversarial critics, and anti-cheat mutation testing.</li>
+      <li><strong>Every MR benchmarks across real GPU configurations</strong> in our lab (1x/2x/4x RTX 5060 Ti, AMD RX 6600M, and Windows 11 RTX 5070 + 64 GB DDR4). <strong>Before any public release</strong>, SlenderEngine additionally requires qualification across a <strong>vast range of consumer and AI hardware</strong>.</li>
+      <li><strong>Every gate is fail-closed:</strong> even a 2.1% slowdown, a missing tool, or a single weak assertion automatically blocks the merge.</li>
+      <li>Even after every automated gate passes, <strong>both</strong> human maintainers (the infrastructure/CI admin and the SlenderEngine creator) must approve in GitLab before merge.</li>
+    </ol>
+  </article>
+
+  <article class="card">
+    <h3>What Are a &ldquo;Merge Request&rdquo; and a &ldquo;Gate&rdquo; in GitLab?</h3>
+    <p>If you are a power user or gamer who hasn&rsquo;t used enterprise <abbr class="tip" tabindex="0" data-tip="Continuous Integration / Continuous Delivery: automated build-and-test robots that verify every proposed code change before it can ship." title="Continuous Integration / Continuous Delivery: automated build-and-test robots that verify every proposed code change before it can ship.">CI/CD</abbr> pipelines before, here is how it works:</p>
+    <ul>
+      <li><strong><code>main</code> is the locked master blueprint.</strong> Nobody&mdash;human or AI&mdash;can overwrite <code>main</code> directly or rewrite its history (force-push is disabled).</li>
+      <li><strong>A Merge Request (MR)</strong> is a formal proposal from an isolated working copy (a <em>branch</em>) containing <em>one single change</em>: &ldquo;Here is one optimization, its tests, and its math proofs&mdash;please merge it into <code>main</code>.&rdquo;</li>
+      <li><strong>A Gate</strong> is an automated bouncer standing in front of <code>main</code>. Opening or updating an MR automatically triggers dedicated physical <abbr class="tip" tabindex="0" data-tip="Bare-metal machines (no cloud containers or fake GPU emulators) connected directly to GitLab to compile code, run proofs, and benchmark real graphics cards." title="Bare-metal machines (no cloud containers or fake GPU emulators) connected directly to GitLab to compile code, run proofs, and benchmark real graphics cards.">bare-metal runners</abbr> to execute each stage sequentially. If any gate fails, GitLab physically locks the Merge button until the bug is fixed and the full pipeline re-runs green.</li>
+    </ul>
+  </article>
+
+  <article class="card card-accent">
+    <h3>Hardware Coverage: Per-MR Lab Matrix vs. Pre-Release Qualification</h3>
+    <ul>
+      <li><strong>Tested on every single Merge Request:</strong> Automated gates compile and benchmark on live lab hardware in multiple topologies&mdash;<strong>1x RTX 5060 Ti (16 GB)</strong>, <strong>2x RTX 5060 Ti (32 GB split/TP)</strong>, <strong>4x RTX 5060 Ti (64 GB split/TP)</strong>, <strong>AMD Radeon RX 6600M (8 GB HIP <code>gfx1030</code>)</strong>, and <strong>Windows 11 / WSL2 with 1x RTX 5070 (12 GB) + 64 GB DDR4</strong>. Regressions on single-GPU, multi-GPU, tight-VRAM, Windows, or AMD ROCm/HIP paths are caught before merge.</li>
+      <li><strong>Required before any public release:</strong> Passing MR gates is only the baseline. Before any release ships, SlenderEngine requires full testing across a <strong>vast range of consumer and AI hardware</strong> (older and newer NVIDIA generations, AMD RDNA2/3/3.5/4, Intel Arc, Apple Silicon, varied system RAM capacities, and multiple quantization formats) so optimizations tuned for one card never silently break everyday gaming rigs or multi-GPU servers.</li>
+    </ul>
+  </article>
+
+  <article class="card">
+    <h3>Gate-by-Gate Technical Breakdown</h3>
+    <p class="hint-line"><strong>Interactive terms:</strong> Hover over (or tap/focus on) any dotted underlined term to read a plain-English explanation without losing technical depth.</p>
+
+    <div class="gate-list">
+      <div class="gate-item">
+        <h4>Gate 0 &mdash; Secret Scanning &amp; Multi-Language SAST (<code>gate0_security_and_sast</code>)</h4>
+        <ul>
+          <li><code>gitleaks_secret_scan</code>: Runs <abbr class="tip" tabindex="0" data-tip="An open-source scanner that inspects both current files and full Git commit history for accidentally committed API keys, tokens, passwords, and private keys." title="An open-source scanner that inspects both current files and full Git commit history for accidentally committed API keys, tokens, passwords, and private keys.">Gitleaks</abbr> over full commit history (<abbr class="tip" tabindex="0" data-tip="Downloads full Git history instead of a shallow snapshot, preventing someone from hiding a leaked secret in commit 1 and deleting it in commit 2." title="Downloads full Git history instead of a shallow snapshot, preventing someone from hiding a leaked secret in commit 1 and deleting it in commit 2."><code>GIT_DEPTH: 0</code></abbr>) with a strict <abbr class="tip" tabindex="0" data-tip="Scans newly added code lines for bypass comments like gitleaks:allow so no one can quietly tell the scanner to ignore a file." title="Scans newly added code lines for bypass comments like gitleaks:allow so no one can quietly tell the scanner to ignore a file.">suppression audit</abbr> and line-only allowlist rules (hardened against the Gitleaks 8.30.1 global <code>paths</code> pre-filter bug).</li>
+          <li><code>sast_multi_lang</code>: Runs <abbr class="tip" tabindex="0" data-tip="Static Application Security Testing: inspects source code without running it to detect security flaws, unsafe memory handling, command injection, and crash bugs." title="Static Application Security Testing: inspects source code without running it to detect security flaws, unsafe memory handling, command injection, and crash bugs.">diff-scoped SAST</abbr> across the repository&rsquo;s tooling and engine stack: active baseline checks include <abbr class="tip" tabindex="0" data-tip="Fast Python linter catching logic bugs, unused imports, and error-prone idioms." title="Fast Python linter catching logic bugs, unused imports, and error-prone idioms."><code>ruff</code></abbr>, <abbr class="tip" tabindex="0" data-tip="Python security scanner flagging shell injection, unsafe deserialization, and weak crypto." title="Python security scanner flagging shell injection, unsafe deserialization, and weak crypto."><code>bandit</code></abbr>, <abbr class="tip" tabindex="0" data-tip="Rule-based static analyzer running custom security packs across repository languages." title="Rule-based static analyzer running custom security packs across repository languages."><code>semgrep</code></abbr>, <abbr class="tip" tabindex="0" data-tip="Shell script analyzer catching unquoted variables, word splitting, and broken pipes." title="Shell script analyzer catching unquoted variables, word splitting, and broken pipes."><code>shellcheck</code></abbr>, and <abbr class="tip" tabindex="0" data-tip="Strict YAML syntax validator ensuring CI pipeline definitions never break silently." title="Strict YAML syntax validator ensuring CI pipeline definitions never break silently."><code>yamllint</code></abbr>, with engine-language static analyzers plugging straight in once the from-scratch engine stack is finalized. Rejects unauthorized inline silencers (<code># noqa</code>, <code># type: ignore</code>, <code># nosec</code>, <code>NOLINT</code>, <code>nosemgrep</code>).</li>
+        </ul>
+      </div>
+
+      <div class="gate-item">
+        <h4>Gate 1 &amp; Gate 1b &mdash; Builds, Unit Tests, Diff Coverage &amp; Proof Obligations (<code>gate1_unit_and_compile</code>)</h4>
+        <ul>
+          <li><code>unit_and_governance</code>: Enforces a <abbr class="tip" tabindex="0" data-tip="Blocks accidental commits of multi-gigabyte model weight files (.gguf, .safetensors, .bank) into source control." title="Blocks accidental commits of multi-gigabyte model weight files (.gguf, .safetensors, .bank) into source control.">weight-free diff guard</abbr>, syntax checks, structural governance invariants (<code>formal/audit_real_code.py</code>), and pure-CPU <abbr class="tip" tabindex="0" data-tip="Automated tests that verify individual functions and modules in isolation in seconds." title="Automated tests that verify individual functions and modules in isolation in seconds.">unit tests</abbr> with <abbr class="tip" tabindex="0" data-tip="Records exactly which lines of code actually executed during automated tests." title="Records exactly which lines of code actually executed during automated tests."><code>coverage.xml</code></abbr> output. Engine compiler, unit-test, and multi-backend GPU build jobs (NVIDIA CUDA &amp; AMD HIP/ROCm) attach directly into this stage as the from-scratch engine stack is locked.</li>
+          <li><code>gate1b_coverage_and_proof_gaps</code>: Enforces <abbr class="tip" tabindex="0" data-tip="Checks test coverage strictly on the NEW or MODIFIED lines in the MR so old tests cannot hide brand-new untested code." title="Checks test coverage strictly on the NEW or MODIFIED lines in the MR so old tests cannot hide brand-new untested code."><code>diff-cover</code></abbr> (&ge;85% source / &ge;90% CI gate line coverage) and the <abbr class="tip" tabindex="0" data-tip="Maps critical subsystems (governance, formal proofs, and engine core/memory/multi-GPU/kernel modules once implemented) to the required tests and math proofs that MUST be updated whenever those paths change." title="Maps critical subsystems (governance, formal proofs, and engine core/memory/multi-GPU/kernel modules once implemented) to the required tests and math proofs that MUST be updated whenever those paths change.">proof obligation map</abbr> (<code>ci/proof_obligation_map.json</code>).</li>
+        </ul>
+      </div>
+
+      <div class="gate-item">
+        <h4>Gate 2 &mdash; Multi-Hardware Performance &amp; Symmetric KLD Regression Matrix (<code>gate2_hardware_perf_kld</code>)</h4>
+        <ul>
+          <li>Runs <strong>5 hardware profiles</strong> serialized through an OS-level <abbr class="tip" tabindex="0" data-tip="An operating-system file lock guaranteeing only one GPU benchmark runs at a time per machine, preventing noisy or fake benchmark numbers." title="An operating-system file lock guaranteeing only one GPU benchmark runs at a time per machine, preventing noisy or fake benchmark numbers."><code>flock</code> hardware mutex</abbr>: 1x, 2x, and 4x RTX 5060 Ti (CUDA), AMD RX 6600M (HIP), and Windows 11 / WSL2 RTX 5070 + 64 GB DDR4.</li>
+          <li><strong>Speed Regression Caps:</strong> Blocks any MR where total <abbr class="tip" tabindex="0" data-tip="Milliseconds spent generating each output token (lower is faster)." title="Milliseconds spent generating each output token (lower is faster).">decode latency</abbr> regresses &gt;2.0%, any individual stage regresses &gt;5.0%, or <abbr class="tip" tabindex="0" data-tip="Tokens per second while reading and processing your prompt (higher is faster)." title="Tokens per second while reading and processing your prompt (higher is faster).">prefill throughput</abbr> drops &gt;2.0%.</li>
+          <li><strong>Effectively-Lossless Accuracy (Locked Option A KLD):</strong> Evaluates raw next-token <abbr class="tip" tabindex="0" data-tip="The raw numerical scores a model computes for every possible next token before selecting one." title="The raw numerical scores a model computes for every possible next token before selecting one.">logits</abbr> across &ge;2,000 tokens against the golden reference using symmetric forward &amp; reverse <abbr class="tip" tabindex="0" data-tip="Peer-reviewed lossless distribution bounds in nats: p50 <= 0.001, p90 <= 0.005, p99 <= 0.02, p99.9 <= 0.05. Ensures optimizations never silently degrade answer quality." title="Peer-reviewed lossless distribution bounds in nats: p50 <= 0.001, p90 <= 0.005, p99 <= 0.02, p99.9 <= 0.05. Ensures optimizations never silently degrade answer quality.">KLD percentiles</abbr> (<code>p50 &le; 0.001</code>, <code>p90 &le; 0.005</code>, <code>p99 &le; 0.02</code>, <code>p99.9 &le; 0.05</code> nats) and &ge;98.5% <abbr class="tip" tabindex="0" data-tip="Percentage of tokens where the #1 top-ranked word matches the reference model identically." title="Percentage of tokens where the #1 top-ranked word matches the reference model identically.">argmax top-1 agreement</abbr>.</li>
+        </ul>
+      </div>
+
+      <div class="gate-item">
+        <h4>Gate 3 &mdash; Scope Audit, Best-Practices Reviewer &amp; Dual-Model Panel of Critics (<code>gate3_agent_review_and_critics</code>)</h4>
+        <ul>
+          <li><code>agent_proof_review</code>: Fresh-context reviewer enforcing single-feature/single-Pillar MR scope, test/proof adequacy, and zero <abbr class="tip" tabindex="0" data-tip="Proof placeholders in Lean 4 that skip proving a theorem ('trust me'). Strictly forbidden." title="Proof placeholders in Lean 4 that skip proving a theorem ('trust me'). Strictly forbidden."><code>sorry</code>/<code>admit</code>/<code>axiom</code></abbr> shortcuts.</li>
+          <li><code>gate3b_best_practices_pi</code>: Headless <code>pi</code> (<code>deepseek/deepseek-flash</code>, max thinking) reviewing every commit shard against a <abbr class="tip" tabindex="0" data-tip="Each language review rubric is cryptographically hashed with SHA-256 and verified before running, preventing silent weakening of code-review rules." title="Each language review rubric is cryptographically hashed with SHA-256 and verified before running, preventing silent weakening of code-review rules.">SHA-256-verified best-practices skill</abbr> (expanding with engine-language guides once the stack is finalized).</li>
+          <li><code>gate3c</code> / <code>gate3d</code> / <code>gate3e</code> (<strong>Adversarial Panel of Critics</strong>): Two independent frontier models from different providers (<code>DeepSeek</code> via <code>pi</code> and <code>Gemini</code> via <code>agy</code>) attack 100% of the diff (zero-truncation sharding) from complementary personas&mdash;one hunting memory/GPU/concurrency/proof defects, the other hunting scope/security/fail-open edge cases. Any <code>BLOCKING</code> or <code>MAJOR</code> finding&mdash;or a missing critic&mdash;fails the MR.</li>
+        </ul>
+      </div>
+
+      <div class="gate-item">
+        <h4>Gate 4 &mdash; Anti-Cheat Bug-Reintroduction Mutation Testing (<code>gate4_mutation_proof_check</code>)</h4>
+        <ul>
+          <li>Prevents fake tests (<code>assert True</code>) or vacuous proofs by copying every modified <abbr class="tip" tabindex="0" data-tip="A formal proof assistant whose trusted mathematical kernel verifies invariants hold for ALL possible inputs—not just a handful of sample tests." title="A formal proof assistant whose trusted mathematical kernel verifies invariants hold for ALL possible inputs—not just a handful of sample tests.">Lean 4 proof</abbr>, <abbr class="tip" tabindex="0" data-tip="An automated SMT theorem prover that exhaustively checks 64-bit integer/bitvector math (e.g., proving tensor byte-offset calculations can never overflow)." title="An automated SMT theorem prover that exhaustively checks 64-bit integer/bitvector math (e.g., proving tensor byte-offset calculations can never overflow).">Z3 SMT2 constraint</abbr>, structural verifier, and test file into an isolated temp directory, <strong>deliberately injecting bugs</strong> (flipping inequalities, dropping bounds, inverting assertions), and verifying every injected bug fails loudly.</li>
+        </ul>
+      </div>
+
+      <div class="gate-item">
+        <h4>Gate 5 &mdash; Distributed Bare-Metal Proof Fleet (<code>gate5_fleet_plan</code> &amp; <code>gate5_distributed_fleet_proofs</code>)</h4>
+        <ul>
+          <li>Queries the GitLab Runners API for online lab nodes (<code>proxmox</code> and <code>kyle-desktop</code>), builds a dynamic CPU-weighted child pipeline, and runs the full Lean 4 build + <code>#print axioms</code> audit, Z3 64-bit overflow &amp; multi-GPU partition proofs, <abbr class="tip" tabindex="0" data-tip="A formal state-machine model checker that verifies concurrent workflows (like GPU exclusive locks and dual-approval gates) cannot deadlock or violate mutual exclusion." title="A formal state-machine model checker that verifies concurrent workflows (like GPU exclusive locks and dual-approval gates) cannot deadlock or violate mutual exclusion.">TLA+</abbr> safety spec, and real-code anti-cheat audit in parallel.</li>
+        </ul>
+      </div>
+
+      <div class="gate-item">
+        <h4>Gate 6 &mdash; Merge Report &amp; Mandatory Dual Human Approval (<code>gate6_human_review_report</code>)</h4>
+        <ul>
+          <li><code>human_review_report</code>: Verifies every Gate 0&ndash;5 artifact exists, ran in live mode (explicitly rejecting <code>dry_run</code>/<code>self_test</code> outputs), and posts a consolidated plain-English report directly on the MR.</li>
+          <li><code>dual_human_approval_gate</code>: Final fail-closed check requiring explicit GitLab approvals from <strong>BOTH</strong> human reviewers&mdash;the CI/infrastructure admin (<code>root</code>) <strong>AND</strong> the SlenderEngine creator (<code>slender</code>)&mdash;before merge.</li>
+        </ul>
+      </div>
+    </div>
+  </article>
+
+  <article class="card">
+    <h3>Real Sanitized Gate Failures From Our Live GitLab Pipeline</h3>
+    <p>Below are real, sanitized catches from our sister inference-optimization repository (<code>omlx</code>) using this exact GitLab gating pipeline. In every case, the code looked reasonable at first glance&mdash;and the gates blocked real defects before merge.</p>
+
+    <div class="example-block">
+      <h4>1. Gate 2 Blocked a Silent 64% Prefill Slowdown &amp; 5% Decode Regression</h4>
+      <pre><code>[Gate 2] overall_ok=False failures=4
+  [FAIL] decode_ms.host_overhead regressed +24.58% (0.181 -&gt; 0.226 ms, limit +5.00%)
+  [FAIL] decode_ms.total_step_ms regressed +5.03% (18.254 -&gt; 19.173 ms, limit +2.00%)
+  [FAIL] prefill_tok_s.m4096 dropped -64.10% (1839.2 -&gt; 660.3 tok/s, limit -2.00%)
+  [FAIL] prefill_tok_s.long_ctx dropped -60.98% (1832.7 -&gt; 715.1 tok/s, limit -2.00%)</code></pre>
+      <p>The code compiled cleanly and passed unit tests, yet live hardware benchmarking immediately caught a &gt;60% prompt-processing slowdown and automatically blocked the MR.</p>
+    </div>
+
+    <div class="example-block">
+      <h4>2. Gate 3 Adversarial Review Caught Fail-Open Gaps &amp; Token-Revocation Bugs</h4>
+      <pre><code>- [MAJOR] GATE6_REPORT_VALIDATION_GAPS (ci/generate_merge_report.py):
+  _gate_ok() does not explicitly enforce g3["agent_review"]["executed"] is True,
+  and does not reject non-live Gate 2 modes (dry_run / self_test).
+
+- [BLOCKING] SECURITY/REVOCATION GAP (ci/provision_gitlab_project_and_runners.sh):
+  rotate_project_access_token_api() ignores HTTP status on DELETE /access_tokens/:id,
+  so failed revocation silently leaves old active tokens valid.
+
+- [BLOCKING] SILENT HOOK BYPASS (ci/run_gate2_bench.py):
+  REQUIRED_PYTHON_HOOK_BUCKETS omits "indexer"; a broken hook would silently report
+  0 calls instead of failing closed.</code></pre>
+      <p>Even the CI pipeline&rsquo;s own verification scripts had to pass adversarial Gate 3 reviews before governing model optimizations.</p>
+    </div>
+
+    <div class="example-block">
+      <h4>3. Gate 0 Audit Caught a Real Gitleaks 8.30.1 Whole-File Bypass Bug</h4>
+      <pre><code>[CRITICAL &mdash; BLOCKER] ci/gitleaks.toml:
+  All 11 `condition = "AND"` allowlists silently bypass the ENTIRE file in `gitleaks dir`
+  (verified live on Gitleaks 8.30.1: reported `scanned ~0 bytes` on all 11 allowlisted files).</code></pre>
+      <p>Live verification caught that Gitleaks 8.30.1 pre-filtered global <code>paths</code> independently of <code>regexes</code>. The rules were rewritten to line-level regexes only and backed by 42 automated tests so every source file remains 100% scanned.</p>
+    </div>
+  </article>
+</section>
+{{ end }}

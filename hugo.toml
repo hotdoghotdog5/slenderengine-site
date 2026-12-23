@@ -1,0 +1,14 @@
+baseURL = "https://slenderengine.com/"
+locale = "en-US"
+title = "SlenderEngine — Verified, Non-Vibe-Coded Local AI Inference"
+disableKinds = ["taxonomy", "term", "RSS", "sitemap"]
+
+[params]
+  siteDomain = "slenderengine.com"
+  releaseFeed = "https://slenderengine.com/releases/latest"
+  description = "Install SlenderEngine with a single command and inspect the bare-metal Merge Request, formal verification, and multi-GPU quality gates behind every release."
+
+[markup]
+  [markup.goldmark]
+    [markup.goldmark.renderer]
+      unsafe = true

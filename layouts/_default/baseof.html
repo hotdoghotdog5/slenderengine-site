@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ .Site.Title }}</title>
+  <meta name="description" content="{{ .Site.Params.description }}">
+  <link rel="alternate" type="text/plain" title="AI Agent Instructions (llms.txt)" href="/llms.txt">
+  <link rel="alternate" type="text/markdown" title="Install Instructions (Markdown)" href="/install.md">
+  <link rel="stylesheet" href="/css/main.css">
+  <script defer src="/js/installer.js"></script>
+</head>
+<body data-site-origin="{{ strings.TrimRight "/" .Site.BaseURL }}">
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/">SlenderEngine</a>
+      <nav aria-label="Primary">
+        <a href="#install">Install</a>
+        <a href="#quality-gates">Quality Gates</a>
+        <a href="/llms.txt">llms.txt (AI Agents)</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    {{ block "main" . }}{{ end }}
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>SlenderEngine &middot; Built on verified Merge Requests, formal proofs, multi-hardware GPU gates, and dual human approval. <a href="/llms.txt">Agent instructions (/llms.txt)</a> &middot; <a href="/install.md">Manual install guide (/install.md)</a></p>
+    </div>
+  </footer>
+</body>
+</html>
